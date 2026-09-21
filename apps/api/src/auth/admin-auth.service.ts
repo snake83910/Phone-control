@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -171,30 +172,7 @@ export class AdminAuthService {
     }
 
     if (!admin) {
-      const cree = await this.prisma.raw.admin.create({
-        data: {
-          id: newId(),
-          trajelysUserId: identite.userId,
-          companyId: company.id,
-          email: identite.email ?? `trajelys-${identite.userId}@sso.local`,
-          // Hachage inutilisable, en plus du drapeau : même si la
-          // vérification de `ssoOnly` disparaissait un jour, ce compte ne
-          // s'ouvrirait pas par mot de passe.
-          passwordHash: await this.tokens.hashPassword(
-            this.tokens.generateOpaqueToken(),
-          ),
-          ssoOnly: true,
-          firstName: 'Compte',
-          lastName: 'Trajelys',
-          role: AdminRole.COMPANY_ADMIN,
-          depotScope: [],
-        },
-        select: { id: true, status: true, deletedAt: true, companyId: true },
-      });
-      admin = cree;
-      this.logger.log(
-        `Administrateur créé par authentification unique Trajelys pour ${company.name}.`,
-      );
+      admin = await this.rattacherOuCreer(identite, company);
     }
 
     await this.prisma.raw.admin.update({
@@ -208,6 +186,101 @@ export class AdminAuthService {
     });
 
     return { adminId: admin.id, companyId: company.id };
+  }
+
+  /**
+   * Retrouve l'administrateur par son adresse, ou le crée.
+   *
+   * ── La panne que cette méthode existe pour empêcher ─────────────────────
+   * La création était inconditionnelle. Or `admins.email` est unique sur TOUT
+   * le service, et rien ne garantit que l'adresse soit libre : il suffit que
+   * ce client ait déjà un compte ici — créé à la main avant la vente, ou
+   * hérité d'un compte Trajelys recréé depuis. Prisma levait alors une
+   * violation de contrainte brute, remontée en 500.
+   *
+   * Constaté en production : Trajelys traduit tout ce qui n'est pas 401 par
+   * « Phone Control a refusé l'ouverture. Réessaie dans un instant. » Le
+   * client relançait indéfiniment un geste qui ne pouvait pas aboutir.
+   *
+   * ── Rattacher, oui. Par l'adresse seule, jamais ─────────────────────────
+   * L'entreprise a déjà été retrouvée par `trajelysUserId` : ce compte
+   * Trajelys en est donc le titulaire établi. Retrouver un administrateur de
+   * CETTE entreprise à la même adresse, c'est retrouver la même personne, et
+   * le rattacher est légitime.
+   *
+   * Un administrateur d'une AUTRE entreprise, lui, n'est pas cette personne.
+   * Le rattacher donnerait la main sur le locataire d'autrui à quiconque
+   * ouvre un compte Trajelys avec la bonne adresse. On refuse, et on le dit :
+   * c'est un conflit à trancher par un humain, pas une panne à réessayer.
+   */
+  private async rattacherOuCreer(
+    identite: { userId: string; email?: string },
+    company: { id: string; name: string },
+  ): Promise<{
+    id: string;
+    status: AdminStatus;
+    deletedAt: Date | null;
+    companyId: string | null;
+  }> {
+    const email = identite.email ?? `trajelys-${identite.userId}@sso.local`;
+
+    const parEmail = await this.prisma.raw.admin.findUnique({
+      where: { email },
+      select: { id: true, status: true, deletedAt: true, companyId: true },
+    });
+
+    if (parEmail) {
+      if (parEmail.companyId !== company.id) {
+        this.logger.warn(
+          `SSO Trajelys refusé : ${email} appartient déjà à un administrateur ` +
+            `d'une autre entreprise (${parEmail.companyId ?? 'aucune'}).`,
+        );
+        throw new ConflictException(
+          'Cette adresse est déjà celle d’un administrateur Phone Control ' +
+            'rattaché à une autre entreprise. Écris-nous pour qu’on rapproche ' +
+            'les deux comptes.',
+        );
+      }
+
+      // Même exclusion que plus haut : désactivé ici, il le reste.
+      if (parEmail.deletedAt || parEmail.status !== AdminStatus.ACTIVE) {
+        throw new UnauthorizedException('Compte administrateur inactif.');
+      }
+
+      await this.prisma.raw.admin.update({
+        where: { id: parEmail.id },
+        data: { trajelysUserId: identite.userId },
+      });
+      this.logger.log(
+        `Administrateur existant rattaché à l'authentification unique Trajelys pour ${company.name}.`,
+      );
+      return parEmail;
+    }
+
+    const cree = await this.prisma.raw.admin.create({
+      data: {
+        id: newId(),
+        trajelysUserId: identite.userId,
+        companyId: company.id,
+        email,
+        // Hachage inutilisable, en plus du drapeau : même si la
+        // vérification de `ssoOnly` disparaissait un jour, ce compte ne
+        // s'ouvrirait pas par mot de passe.
+        passwordHash: await this.tokens.hashPassword(
+          this.tokens.generateOpaqueToken(),
+        ),
+        ssoOnly: true,
+        firstName: 'Compte',
+        lastName: 'Trajelys',
+        role: AdminRole.COMPANY_ADMIN,
+        depotScope: [],
+      },
+      select: { id: true, status: true, deletedAt: true, companyId: true },
+    });
+    this.logger.log(
+      `Administrateur créé par authentification unique Trajelys pour ${company.name}.`,
+    );
+    return cree;
   }
 
   /** Connexion directe : la porte d'un appelant qui peut garder les jetons. */
