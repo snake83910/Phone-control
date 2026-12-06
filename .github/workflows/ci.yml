@@ -248,10 +248,18 @@ jobs:
   android-instrumente:
     name: Android — chiffrement et Keystore, sur émulateur
     runs-on: ubuntu-latest
-    # Une machine virtuelle imbriquée : lent et parfois capricieux. Ce travail
-    # est donc isolé du reste, pour qu'un émulateur qui ne démarre pas ne
-    # bloque pas les retours sur le code.
-    continue-on-error: true
+    # Bloquant, et c'est voulu.
+    #
+    # Ce job portait `continue-on-error: true` : un émulateur imbriqué est lent
+    # et parfois capricieux, on ne voulait pas qu'il bloque les retours sur le
+    # code. Le prix s'est révélé trop élevé — il a échoué à chaque exécution
+    # pendant trois mois, la CI affichait un statut sans rapport, et personne
+    # ne l'a vu. Or c'est lui qui établit que la base locale est réellement
+    # chiffrée.
+    #
+    # Un démarrage d'émulateur raté rendra donc parfois la CI rouge à tort :
+    # relancer le job suffit. C'est préférable à un chiffrement cassé en
+    # silence.
 
     steps:
       - uses: actions/checkout@v4
