@@ -56,9 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Sans `version` : la version vient du champ `packageManager` de
+      # package.json. Les deux ensemble faisaient échouer l'action
+      # (« Multiple versions of pnpm specified ») — dès l'installation, avant
+      # le moindre test. La CI n'a jamais été verte jusqu'ici à cause de ça.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -101,9 +103,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Sans `version` : la version vient du champ `packageManager` de
+      # package.json. Les deux ensemble faisaient échouer l'action
+      # (« Multiple versions of pnpm specified ») — dès l'installation, avant
+      # le moindre test. La CI n'a jamais été verte jusqu'ici à cause de ça.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -129,9 +133,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Sans `version` : la version vient du champ `packageManager` de
+      # package.json. Les deux ensemble faisaient échouer l'action
+      # (« Multiple versions of pnpm specified ») — dès l'installation, avant
+      # le moindre test. La CI n'a jamais été verte jusqu'ici à cause de ça.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -163,9 +169,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Sans `version` : la version vient du champ `packageManager` de
+      # package.json. Les deux ensemble faisaient échouer l'action
+      # (« Multiple versions of pnpm specified ») — dès l'installation, avant
+      # le moindre test. La CI n'a jamais été verte jusqu'ici à cause de ça.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
