@@ -78,6 +78,16 @@ jobs:
         # existantes, elle n'en génère jamais.
         run: pnpm --filter @phone-control/api exec prisma migrate deploy
 
+      - name: Dépendances du workspace
+        # `provisioning-payload` expose `dist/`, ignoré par Git : il n'existe
+        # qu'une fois compilé. Le Dockerfile le compile avant l'API ; la CI ne
+        # le faisait pas, et le typecheck ne trouvait pas le module. Sur un
+        # poste de dev, un ancien `dist/` masquait l'oubli.
+        #
+        # `api^...` : toutes les dépendances internes de l'API, sans l'API.
+        # Une nouvelle dépendance du workspace sera prise sans retoucher ici.
+        run: pnpm --filter "@phone-control/api^..." build
+
       - name: Lint
         run: pnpm --filter @phone-control/api lint
 
@@ -213,8 +223,9 @@ jobs:
           # Le plugin Android Gradle ne prend pas en charge la JDK 22.
           java-version: 17
 
-      - name: SDK Android
-        uses: android-actions/setup-android@v3
+      # Pas d'étape `setup-android` : le SDK est déjà dans l'image du runner,
+      # ANDROID_HOME compris. L'action tombait sans message lisible, alors que
+      # le job émulateur, qui ne l'utilise pas, trouvait le SDK sans peine.
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -254,8 +265,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Accélération matérielle
+        # On rechargeait les règles udev sans en écrire aucune : /dev/kvm
+        # restait inaccessible, l'émulateur démarrait sans accélération et
+        # n'atteignait jamais la fin du boot (« Timeout waiting for emulator
+        # to boot »). C'est la règle qui ouvre le périphérique.
         run: |
-          echo "KVM_GROUP=$(getent group kvm | cut -d: -f3)" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
